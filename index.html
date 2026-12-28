@@ -592,6 +592,69 @@
           display: none;
         }
       }
+
+      .playlist button {
+        display: flex;
+        align-items: center;
+        width: 100%;
+        gap: 1.4cqw;
+        min-height: 3.45cqw;
+        font-size: 1.28cqw;
+        border-bottom: 1px solid #fff6e733;
+        color: var(--dim);
+      }
+      .playlist button span {
+        font: 1.08cqw monospace;
+        color: #dccbc1;
+      }
+      .playlist button[aria-pressed='true'],
+      .playlist button[aria-pressed='true'] span,
+      .playlist button:hover {
+        color: #ffb7a5;
+      }
+      .playlist button[aria-pressed='true']:after {
+        content: '◀';
+        margin-left: auto;
+        font-size: 0.82cqw;
+      }
+      .transport {
+        display: flex;
+        gap: 0.85cqw;
+        align-items: center;
+        margin-top: 0.4cqw;
+      }
+      .transport button {
+        width: 2cqw;
+        font-size: 1.4cqw;
+      }
+      .transport output {
+        font: 1.04cqw monospace;
+        white-space: nowrap;
+      }
+      #seek {
+        flex: 1;
+        accent-color: var(--red);
+        cursor: pointer;
+      }
+      #manualCopy {
+        font-size: 1.05cqw;
+        margin-top: 1cqw;
+      }
+      #nowPlaying {
+        position: absolute;
+        top: 9.1cqw;
+        left: 2cqw;
+        background: #121021da;
+        color: var(--paper);
+        padding: 0.48cqw 0.8cqw;
+        font:
+          1.08cqw pixel,
+          monospace;
+        pointer-events: none;
+      }
+      #app[data-view='pause'] h2 {
+        margin-bottom: 1cqw;
+      }
     </style>
   </head>
   <body>
@@ -602,6 +665,7 @@
       <canvas id="weather" width="480" height="270" aria-hidden="true"></canvas>
       <section id="screen"></section>
       <div id="tools"></div>
+      <div id="nowPlaying" role="status" hidden></div>
       <button id="pauseBtn" aria-label="일시정지" hidden></button>
       <div id="osd" aria-hidden="true">
         <i></i><i></i><i></i><i></i><span id="rec">REC</span><span id="tc">00:00:00:00</span

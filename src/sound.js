@@ -51,18 +51,88 @@ function fx(type) {
   o.start();
   o.stop(now + l);
 }
-function music(time, play = true) {
+
+// The songs run on their own media clocks, independent of the host's simulation time.
+const songs = ['And The Cuckoo Comes', 'Meisje In Auto', '1382 Wyclif'];
+let currentSong = [0, 1, 2].includes(read('track', 0)) ? read('track', 0) : 0;
+let listening = false,
+  started = false,
+  ambient = false;
+const bed = tracks[3];
+bed.loop = true;
+
+function syncAudio() {
   tracks.forEach((a, i) => {
-    let bed = i === 3,
-      pos = bed ? time : time - i * 20;
-    a.loop = true;
-    if (!play || !volume || pos < 0) {
+    const wanted = i === 3 ? ambient : listening && i === currentSong;
+    a.volume = volume * [0.33, 0.37, 0.32, 0.19][i];
+    if (!wanted) {
       if (!a.paused) a.pause();
-      return;
+    } else if (a.paused && !a.ended) {
+      a.play().catch((err) => {
+        if (err.name !== 'AbortError' && currentSong === i && a.paused) {
+          listening = false;
+          refreshPlayer();
+        }
+      });
     }
-    a.volume = volume * (bed ? 0.42 : [0.16, 0.19, 0.15][i]) * Math.min(1, 0.1 + pos * 0.3);
-    if (isFinite(a.duration) && Math.abs(a.currentTime - (pos % a.duration)) > 1.8)
-      a.currentTime = pos % a.duration;
-    if (a.paused) a.play().catch(() => {});
   });
+  refreshPlayer();
+}
+
+function chooseSong(i, notify = true) {
+  if (i < 0 || i >= songs.length) return;
+  currentSong = i;
+  save('track', i);
+  tracks[i].currentTime = 0;
+  listening = started = true;
+  syncAudio();
+  if (notify) musicNotice();
+}
+function toggleSong() {
+  started = true;
+  listening = !listening;
+  if (tracks[currentSong].ended) tracks[currentSong].currentTime = 0;
+  syncAudio();
+  musicNotice();
+}
+function atmosphere(on) {
+  ambient = on;
+  if (on && !started) listening = started = true;
+  syncAudio();
+}
+
+songs.forEach((_, i) => {
+  const a = tracks[i];
+  a.addEventListener('ended', () => {
+    if (i === currentSong && listening) chooseSong((i + 1) % songs.length);
+  });
+  for (const k of ['loadedmetadata', 'timeupdate', 'playing', 'pause']) {
+    a.addEventListener(k, () => {
+      if (i === currentSong) refreshPlayer();
+    });
+  }
+});
+function refreshPlayer() {
+  const seek = $('seek');
+  if (!seek) return;
+  const a = tracks[currentSong];
+  const duration = Number.isFinite(a.duration) ? a.duration : 0;
+  seek.disabled = !duration;
+  seek.max = duration || 1;
+  seek.value = a.currentTime;
+  $('stamp').textContent = fmt(a.currentTime) + ' / ' + fmt(duration);
+  $('toggleSong').textContent = listening ? 'Ⅱ' : '▶';
+  $('toggleSong').setAttribute('aria-label', listening ? '음악 일시정지' : '음악 재생');
+  document
+    .querySelectorAll('[data-track]')
+    .forEach((el, i) => el.setAttribute('aria-pressed', i === currentSong));
+}
+let noticeTimer;
+function musicNotice() {
+  if ($('app').dataset.view !== 'playing') return;
+  const el = $('nowPlaying');
+  clearTimeout(noticeTimer);
+  el.textContent = (listening ? '▶ ' : 'Ⅱ ') + songs[currentSong];
+  el.hidden = false;
+  noticeTimer = setTimeout(() => (el.hidden = true), 1700);
 }

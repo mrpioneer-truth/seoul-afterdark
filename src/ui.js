@@ -23,8 +23,7 @@ let page = '',
   taps = 0,
   lastFx = 0,
   mode = 'solo',
-  roundNames = [],
-  rendered = -1;
+  roundNames = [];
 const set = (id, fn) => ($(id).onclick = fn);
 let shotKey = '';
 function shot(name, index = 0, caption = '') {
@@ -47,6 +46,7 @@ function shot(name, index = 0, caption = '') {
 }
 function change(v, html = '') {
   page = v;
+  $('nowPlaying').hidden = true;
   $('app').dataset.view = v;
   view.innerHTML = html;
   view.hidden = v === 'playing';
@@ -88,14 +88,14 @@ function shell(v, title, html, close = home) {
 }
 function tools() {
   $('tools').innerHTML =
-    '<button id="sound" aria-label="음량 설정">' +
+    '<button id="sound" aria-label="음악과 음량" title="음악과 음량">' +
     icon(volume ? 'sound' : 'mute') +
     '</button><button id="full" aria-label="전체 화면">' +
     icon('full') +
     '</button>';
   set('full', full);
   set('sound', () => {
-    shell('sound', '음량 설정', soundPanel());
+    shell('sound', '음악', soundPanel());
     bindVolume();
   });
 }
@@ -108,17 +108,42 @@ function full() {
 }
 function soundPanel() {
   return (
+    '<div class="playlist">' +
+    songs
+      .map(
+        (name, i) =>
+          '<button data-track="' +
+          i +
+          '" aria-pressed="' +
+          (i === currentSong) +
+          '"><span>0' +
+          (i + 1) +
+          '</span>' +
+          name +
+          '</button>',
+      )
+      .join('') +
+    '</div><div class="transport"><button id="toggleSong" aria-label="재생">▶</button><input type="range" min="0" step="0.1" id="seek" aria-label="곡 위치"><output id="stamp"></output></div>' +
     '<div class="row"><button class="btn" id="muter">' +
     icon(volume ? 'sound' : 'mute') +
-    '음소거</button><input aria-label="음량" type="range" min="0" max="100" id="volume" value="' +
+    (volume ? '음소거' : '소리 켜기') +
+    '</button><input aria-label="음량" type="range" min="0" max="100" id="volume" value="' +
     Math.round(volume * 100) +
     '"></div>'
   );
 }
 function bindVolume() {
+  document.querySelectorAll('[data-track]').forEach((b, i) => (b.onclick = () => chooseSong(i)));
+  set('toggleSong', toggleSong);
+  $('seek').oninput = () => {
+    tracks[currentSong].currentTime = Number($('seek').value);
+    refreshPlayer();
+  };
+  refreshPlayer();
   $('volume').oninput = () => {
     volume = $('volume').value / 100;
     save('volume', volume);
+    syncAudio();
     $('muter').innerHTML = icon(volume ? 'sound' : 'mute') + (volume ? '음소거' : '소리 켜기');
     fx('click');
   };
@@ -131,7 +156,7 @@ function home() {
   net?.close();
   net = game = null;
   me = 0;
-  music(0, false);
+  atmosphere(false);
   tools();
   change(
     'title',
@@ -152,6 +177,8 @@ function guide(back = home) {
     ['J', '주먹 · 발차기'],
     ['K', '박치기'],
     ['L', '필살기'],
+    ['1 · 2 · 3', '곡 선택'],
+    ['M', '음악 재생 · 정지'],
     ['ESC', '메뉴'],
   ];
   shell(
@@ -240,6 +267,24 @@ function setup(m) {
     };
   }
 }
+const publicGame = 'https://mrpioneer-truth.github.io/seoul-afterdark/';
+function inviteURL(code) {
+  const url = new URL(publicGame);
+  url.hash = 'room=' + code;
+  return url.href;
+}
+function followInvite() {
+  const code = new URLSearchParams(location.hash.slice(1)).get('room')?.toUpperCase();
+  if (!code || !/^[A-Z2-9]{7}$/.test(code) || game || net) return;
+  setup('duo');
+  $('code').value = code;
+  $('host').hidden = true;
+  $('join').classList.add('hot');
+  $('join').textContent = '참가';
+  $('join').focus();
+  if (location.protocol === 'https:')
+    history.replaceState(null, '', location.pathname + location.search);
+}
 async function online(host) {
   let code = host ? '' : $('code').value.trim().toUpperCase();
   if (!host && !/^[A-Z2-9]{7}$/.test(code)) {
@@ -254,7 +299,7 @@ async function online(host) {
     game = null;
     net = null;
     me = 0;
-    music(0, false);
+    atmosphere(false);
     setup('duo');
     $('error').textContent = err;
   };
@@ -290,15 +335,33 @@ async function online(host) {
       $('roominfo').innerHTML =
         '<div class="num">' +
         link.code +
-        '</div><div class="row"><button id="copy" class="btn">코드 복사</button><small>1 / 2</small></div>';
-      set('copy', async () => {
-        try {
-          await navigator.clipboard.writeText(link.code);
-          $('copy').textContent = '복사 완료';
-        } catch {
-          $('copy').textContent = '직접 선택해 복사';
-        }
-      });
+        '</div><div class="row"><button id="invite" class="btn hot">초대 링크 복사</button><button id="copy" class="btn">코드 복사</button></div><input id="manualCopy" aria-label="초대 정보" readonly hidden>';
+      for (const [id, content] of [
+        ['copy', link.code],
+        ['invite', inviteURL(link.code)],
+      ]) {
+        const btn = $(id);
+        set(id, async () => {
+          try {
+            await navigator.clipboard.writeText(content);
+            const old = btn.textContent;
+            btn.textContent = '복사 완료';
+            btn.disabled = true;
+            setTimeout(() => {
+              btn.textContent = old;
+              btn.disabled = false;
+            }, 1400);
+          } catch {
+            const input = $('manualCopy');
+            if (input) {
+              input.value = content;
+              input.hidden = false;
+              input.focus();
+              input.select();
+            }
+          }
+        });
+      }
     }
   } catch (e) {
     link.fail(e.message);
@@ -309,15 +372,15 @@ function begin(s) {
   roundNames = names.slice();
   if (net) roundNames[s.ps[1 - me].c] = me ? '1P' : '2P';
   lastFx = 0;
-  rendered = -1;
+
   cam = s.ps[me].x - 153;
   change('playing');
-  music(s.t);
+  atmosphere(true);
 }
 function pause() {
   if (!game || page !== 'playing') return;
   if (net && !net.host) net.input(0);
-  if (!net) music(0, false);
+  if (!net) atmosphere(false);
   shell(
     'pause',
     net ? '온라인 메뉴' : '일시 정지',
@@ -339,7 +402,7 @@ function pause() {
 }
 function resume() {
   change('playing');
-  music(game.t);
+  atmosphere(true);
 }
 function finish() {
   if (!game || !game.end || page === 'result') return;
@@ -357,7 +420,7 @@ function finish() {
   if (net?.host) net.frame(s);
   let prev = read('scores', []);
   save('scores', [row, ...prev].sort((a, b) => b.score - a.score).slice(0, 100));
-  music(0, false);
+  atmosphere(false);
   board(row);
   if (writer)
     post(row).catch(() => {
@@ -454,6 +517,18 @@ window.addEventListener('keydown', (ev) => {
     return;
   }
   if (ev.target.tagName === 'INPUT') return;
+  if (['playing', 'sound', 'pause', 'title', 'result'].includes(page)) {
+    if (/^(Digit|Numpad)[123]$/.test(ev.code)) {
+      wake();
+      chooseSong(Number(ev.code.slice(-1)) - 1);
+      return;
+    }
+    if (ev.code === 'KeyM') {
+      wake();
+      toggleSong();
+      return;
+    }
+  }
   if (ev.code === 'KeyF') {
     full();
     return;
@@ -548,10 +623,6 @@ function loop(now) {
         fx(e.type);
         lastFx = e.id;
       }
-    if (Math.floor(game.t) !== rendered) {
-      rendered = Math.floor(game.t);
-      music(game.t);
-    }
     if (page === 'playing') {
       gameShot();
       if (!game.cut) scene(game, me, roundNames);
@@ -561,4 +632,6 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 home();
+followInvite();
+window.addEventListener('hashchange', followInvite);
 requestAnimationFrame(loop);
