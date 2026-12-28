@@ -48,6 +48,9 @@ function shot(name, index = 0, caption = '') {
 function change(v, html = '') {
   page = v;
   $('nowPlaying').hidden = true;
+  $('slate').hidden = true;
+  $('osd').classList.remove('onair');
+  if (v !== 'result') $('lastline').hidden = true;
   $('app').dataset.view = v;
   view.innerHTML = html;
   view.hidden = v === 'playing';
@@ -61,18 +64,19 @@ function change(v, html = '') {
   clearControls();
 }
 function gameShot() {
-  if (!game.cut) return shot('play');
-  const z = arenas[game.idx].z;
-  const [asset, n] = [
-    ['door', 0],
-    ['city', 3],
-    ['city', 0],
-    ['city', 2],
-    ['monster', 8],
-    ['monster', 7],
-    ['city', 1],
-  ][z];
-  shot(asset, n, '0' + (z + 1) + '   ' + ZONES[z]);
+  const cut = !!game.cut;
+  $('slate').hidden = !cut;
+  $('osd').classList.toggle('onair', cut);
+  if (!cut) return shot('play');
+  const z = arenas[game.idx].z,
+    b = BULLETINS[z];
+  shot('monster', z);
+  if ($('slate').dataset.z !== String(z)) {
+    $('slate').dataset.z = z;
+    $('slate').innerHTML =
+      '<small>시청자 제보</small><div><b>' + b.tag + '</b><span>' + (b.time ? b.time + '　' : '') + b.place +
+      '</span></div><p>' + b.cues[0].lines[0][0] + '</p>'; // prettier-ignore
+  }
 }
 function shell(v, title, html, close = home) {
   change(
@@ -146,7 +150,7 @@ function bindVolume() {
     save('volume', volume);
     syncAudio();
     $('muter').innerHTML = icon(volume ? 'sound' : 'mute') + (volume ? '음소거' : '소리 켜기');
-    fx('click');
+    one('click', { steady: true });
   };
   set('muter', () => {
     $('volume').value = volume ? 0 : 60;
@@ -154,6 +158,9 @@ function bindVolume() {
   });
 }
 function home() {
+  airReset();
+  bedLevel('wind', 0);
+  bedLevel('sea', 0);
   net?.close();
   net = game = null;
   me = 0;
@@ -203,28 +210,75 @@ function guide(back = home) {
   );
 }
 function dex(z) {
-  const tips = [
-    '원념 밖으로 이동',
-    '모래 기둥 위로 점프',
-    '박치기로 외피 파괴',
-    '화염을 넘어 등 공격',
-    '칼날이 빛나면 회피',
-    '암전 직후 이동',
-    '광선은 회피 · 지진은 점프',
-  ];
   const list = TYPES.map((r, i) => '<button data-z="' + i + '">' + r[0] + '</button>').join('');
-  shell('dex', '도감', '<div class="codex">' + list + '</div><div class="spec" id="spec"></div>');
+  shell(
+    'dex',
+    '도감',
+    '<canvas id="specimen" width="480" height="270" aria-hidden="true"></canvas><div class="codex">' +
+      list +
+      '</div><div class="spec" id="spec"></div>',
+  );
   const choices = view.querySelectorAll('[data-z]');
   function select(i) {
-    shot('monster', i);
+    const [name, n] = [['door', 0], ['city', 3], ['city', 0], ['city', 2], ['monster', 8], ['city', 3], ['city', 1]][i]; // prettier-ignore
+    shot(name === 'door' ? 'monster' : name, name === 'door' ? 8 : n);
     choices.forEach((b, index) => {
       b.classList.toggle('sel', index === i);
       b.setAttribute('aria-pressed', index === i);
     });
-    $('spec').innerHTML = '<b>위력 ' + (7 - i) + '위　 ' + ZONES[i] + '</b>　　 ' + tips[i];
+    $('spec').innerHTML =
+      '<b>위력 ' + (7 - i) + '위　 ' + ZONES[i] + '</b>　　 ' + TYPES[i][1] + '<br>' + TYPES[i][6];
+    specimen = { z: i, t: 0, s: makeGame([0], i), spat: 0 };
+    specimen.s.e.engaged = true;
+    if (ctx) one('warn' + i, { gain: 0.6 });
   }
   choices.forEach((b, i) => (b.onclick = () => select(i)));
   select(z);
+}
+// 도감 속 괴물은 걷다가 숨을 들이쉬고, 허공에 한 번씩 뱉는다
+let specimen = null;
+function drawSpecimen(dt) {
+  const c = $('specimen');
+  if (!c || !specimen) return;
+  const { z, s } = specimen,
+    e = s.e,
+    zoom = [1.7, 1.25, 1.3, 1.45, 1.25, 1.2, 1][z];
+  s.t += dt;
+  specimen.t += dt;
+  g = c.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  g.clearRect(0, 0, 480, 270);
+  const cycle = specimen.t % 5.2,
+    x0 = arenas[s.idx].start + 200;
+  Object.assign(e, { x: x0, y: tile(x0).y, face: -1, wind: 0, burst: 0 });
+  const target = { x: x0 - 150 / zoom, y: e.y, dx: 0 };
+  if (cycle < 2.4) {
+    e.walk = (e.walk || 0) + dt * [40, 34, 26, 40, 44, 40, 26][z];
+    e.q = null;
+  } else if (cycle < 3.4) {
+    e.wl = 1;
+    e.wind = Math.max(0.01, 3.4 - cycle);
+  } else if (cycle < 4.6) {
+    e.bl = 1.2;
+    e.burst = 4.6 - cycle;
+    if (!e.q) {
+      e.n = specimen.spat++;
+      e.q = SPIT[z](e);
+    }
+    while (e.q.length && e.q[0][0] <= cycle - 3.4) fire(s, z, e.q.shift()[1], target);
+  }
+  if (e.sweep >= 0 && (e.sweep += dt / 1.05) > 1) e.sweep = -1;
+  s.ps[0].down = 1;
+  flow(s, dt);
+  g.save();
+  g.translate(z === 6 ? 318 : 335, z === 6 ? 232 : 226);
+  g.scale(zoom, zoom);
+  g.translate(-e.x, -e.y);
+  aura(z, e, s.t);
+  beast(z, e, s.t);
+  drawShots(s, s.t);
+  if (z === 6) drawBeam(e, s.t);
+  g.restore();
 }
 function setup(m) {
   mode = m;
@@ -387,15 +441,21 @@ function begin(s) {
   game = s;
   roundNames = names.slice();
   if (net) roundNames[s.ps[1 - me].c] = me ? '1P' : '2P';
-  lastFx = 0;
-
+  lastFx = s.seq;
+  stepSeen = [0, 0];
   cam = s.ps[me].x - 153;
+  if (!s.t) s.cut = CUT;
+  airReset(arenas[s.idx].z);
+  $('slate').dataset.z = '';
   change('playing');
   atmosphere(true);
 }
 function pause() {
   if (!game || page !== 'playing') return;
-  if (!net) atmosphere(false);
+  if (!net) {
+    atmosphere(false);
+    hush();
+  }
   shell(
     'pause',
     net ? '온라인 메뉴' : '일시 정지',
@@ -418,6 +478,7 @@ function pause() {
 function resume() {
   change('playing');
   atmosphere(true);
+  if (!net) speak();
 }
 function finish() {
   if (!game || !game.end || page === 'result') return;
@@ -436,6 +497,7 @@ function finish() {
   let prev = read('scores', []);
   save('scores', [row, ...prev].sort((a, b) => b.score - a.score).slice(0, 100));
   atmosphere(false);
+  farewell(s);
   board(row);
   if (writer)
     post(row).catch(() => {
@@ -444,6 +506,12 @@ function finish() {
   let ended = net;
   net = null;
   if (ended) setTimeout(() => ended.close(), 2300);
+}
+// 추격이 끝나도 방송은 끝나지 않는다: 남은 문장을 결과 화면 아래에서 마저 읽는다
+function farewell(s) {
+  if (s.end === 'win') return;
+  hush();
+  Object.assign(air, { cue: null, next: CUES.length - 1, idle: 0, on: true });
 }
 async function board(row = null) {
   let s = game;
@@ -460,7 +528,7 @@ async function board(row = null) {
         ' / 50</div><p>명중률 ' +
         Math.round((s.hits / (s.tries || 1)) * 100) +
         '%　 /　남은 인구 ' +
-        (POP - Math.floor(s.loss)).toLocaleString() +
+        (POP - toll(s)).toLocaleString() +
         '명</p>'
       : '') +
       '<table><thead><tr><th>순위</th><th>점수</th><th>기록</th><th>제압</th><th>인원</th><th>결과</th></tr></thead><tbody id="rows"></tbody></table><div class="sub" id="note">조회 중…</div><div class="row"><button id="back" class="btn">처음으로</button>' +
@@ -575,7 +643,7 @@ document.addEventListener(
   (e) => {
     if (e.target.closest('button') && !e.target.closest('[data-key]')) {
       wake();
-      fx('click');
+      one('click', { steady: true });
     }
   },
   true,
@@ -609,6 +677,34 @@ function tapeFrame(now) {
   }
   grain.putImageData(noise, 0, 0);
 }
+// 발소리는 실제로 발이 닿는 순간에, 심장 소리는 체력이 바닥날 때
+let stepSeen = [0, 0],
+  beat = 0,
+  wasDown = 0;
+function bodySounds(dt) {
+  const z = arenas[game.idx].z,
+    m = game.ps[me];
+  game.ps.forEach((p, i) => {
+    const half = Math.floor((p.stride ?? 0) / 30);
+    if (p.running && half !== stepSeen[i]) one('step' + (1 + Math.floor(Math.random() * 4)), { gain: i === me ? 1 : 0.5 });
+    stepSeen[i] = half;
+  });
+  beat -= dt;
+  if (!m.down && m.hp < 31 && beat <= 0) {
+    one('heart', { steady: true });
+    beat = 0.75 + m.hp / 60;
+  }
+  if (m.down && !wasDown) one('ring', { steady: true });
+  wasDown = m.down;
+  bedLevel('wind', z === 5 ? 0 : [0.3, 0.42, 0.3, 0.6, 0.3, 0, 0.6][z]);
+  bedLevel('sea', z === 5 ? 0.5 : 0);
+}
+function lastLine() {
+  const el = $('lastline'),
+    got = air.show > 0 && air.cue ? airLine() : null;
+  el.hidden = !got;
+  if (got && el.textContent !== got[0][0]) el.textContent = got[0][0];
+}
 function loop(now) {
   let dt = Math.min(0.15, (now - before) / 1000);
   before = now;
@@ -620,6 +716,11 @@ function loop(now) {
         if (!game.cut) {
           game.t += STEP;
           move(game, game.ps[1], buttons | taps, STEP, true);
+          flow(game, STEP, true);
+          const e = game.e;
+          for (const k of ['wind', 'burst', 'hit']) e[k] = Math.max(0, e[k] - STEP);
+          if (e.dead) e.gone += STEP;
+          if (e.sweep >= 0) e.sweep = Math.min(1, e.sweep + STEP / 1.05);
         }
       } else {
         tick(game, [buttons | taps, net ? net.remote | net.edges : 0]);
@@ -634,7 +735,7 @@ function loop(now) {
     }
     for (let e of game.events)
       if (e.id > lastFx) {
-        fx(e.type);
+        fx(e.type, e, cam);
         lastFx = e.id;
       }
     if (page === 'playing') {
@@ -644,8 +745,14 @@ function loop(now) {
         showCharge(game.ps[me].power);
       }
     }
+    if (page === 'playing') bodySounds(dt);
     if (game.end) finish();
   }
+  if (game && (page === 'playing' || page === 'result' || (net && !game.end))) {
+    airStep(dt, page === 'result' ? CUES.length : game.news);
+    if (page === 'result') lastLine();
+  } else setDuck(1, dt);
+  if (page === 'dex') drawSpecimen(dt);
   requestAnimationFrame(loop);
 }
 home();

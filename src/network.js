@@ -40,6 +40,18 @@ async function connect() {
 const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const makeCode = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(7)), (n) => chars[n % chars.length]).join('');
+// 빈 배열과 객체는 전송 중에 사라지므로 받은 쪽에서 되살린다
+function unpack(s) {
+  const list = (v) => Object.values(v || {}).filter((q) => q && Number.isFinite(q.x + q.y));
+  s.loot = s.loot || {};
+  s.events = s.events || [];
+  s.shots = list(s.shots).filter((q) => Number.isFinite(q.vx + q.vy + q.a + q.l) && TYPES[q.k]);
+  s.pools = list(s.pools);
+  s.e.q = [];
+  if (!Number.isInteger(s.news)) s.news = 0;
+  if (!Number.isFinite(s.zl)) s.zl = 0;
+  return s;
+}
 class Link {
   constructor(host, code, character) {
     this.host = host;
@@ -138,8 +150,7 @@ class Link {
         )
           return this.fail('동기화 데이터가 올바르지 않습니다.');
         this.last = performance.now();
-        s.loot = s.loot || {};
-        s.events = s.events || [];
+        unpack(s);
         this.receive(s);
       });
     this.timer = setInterval(() => {
@@ -157,7 +168,7 @@ class Link {
   }
   frame(s) {
     if (this.stopped || !this.other) return;
-    let v = { ...s, events: s.events.filter((f) => s.t - f.t < 0.56) };
+    let v = { ...s, e: { ...s.e, q: 0 }, events: s.events.filter((f) => s.t - f.t < 0.56) };
     let compact = JSON.parse(
       JSON.stringify(v, (_, x) => (typeof x === 'number' ? Math.round(x * 1000) / 1000 : x)),
     );
