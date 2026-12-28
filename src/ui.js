@@ -34,6 +34,7 @@ function shot(name, index = 0, caption = '') {
   for (const layer of ['weather', 'tape', 'osd']) $(layer).hidden = playing;
   $('play').hidden = !playing;
   $('pauseBtn').hidden = !playing;
+  updateTouchPad(playing);
   $('cutname').textContent = caption;
   let tape = $('tape');
   tape.dataset.shot = name;
@@ -57,7 +58,7 @@ function change(v, html = '') {
   else if (v === 'setup') shot('pair');
   else if (v === 'title') shot('title');
   else if (v !== 'dex') shot('door');
-  buttons = taps = 0;
+  clearControls();
 }
 function gameShot() {
   if (!game.cut) return shot('play');
@@ -102,7 +103,7 @@ function tools() {
 function full() {
   if (document.fullscreenElement) document.exitFullscreen();
   else
-    $('app')
+    $('stage')
       .requestFullscreen?.()
       .catch(() => {});
 }
@@ -169,18 +170,29 @@ function home() {
   set('board', () => board());
 }
 function guide(back = home) {
-  const list = [
-    ['A · D', '이동'],
-    ['W / SPACE', '2단 점프'],
-    ['S', '회피 · 하강'],
-    ['SHIFT', '질주 · 기습'],
-    ['J', '주먹 · 발차기'],
-    ['K', '박치기'],
-    ['L', '필살기'],
-    ['1 · 2 · 3', '곡 선택'],
-    ['M', '음악 재생 · 정지'],
-    ['ESC', '메뉴'],
-  ];
+  const list = touchUI
+    ? [
+        ['◀  ▶', '이동 · 좌우로 밀기'],
+        ['질주 ON', '자동 질주 · 기습'],
+        ['점프', '두 번 탭하면 2단 점프'],
+        ['회피', '구르기 · 발판 하강'],
+        ['공격', '길게 눌러 연속 공격'],
+        ['박치기', '강한 근접 공격'],
+        ['필살기', '게이지가 차면 사용'],
+        ['Ⅱ', '메뉴 · 음악'],
+      ]
+    : [
+        ['A · D', '이동'],
+        ['W / SPACE', '2단 점프'],
+        ['S', '회피 · 하강'],
+        ['SHIFT', '질주 · 기습'],
+        ['J', '주먹 · 발차기'],
+        ['K', '박치기'],
+        ['L', '필살기'],
+        ['1 · 2 · 3', '곡 선택'],
+        ['M', '음악 재생 · 정지'],
+        ['ESC', '메뉴'],
+      ];
   shell(
     'guide',
     '조작법',
@@ -240,12 +252,16 @@ function setup(m) {
       '</div><div class="launch">' +
       (m === 'solo'
         ? '<button class="btn hot" id="start">추격 시작</button>'
-        : '<button class="btn hot" id="host">방 만들기</button><div class="row"><input placeholder="방 코드 7자리" maxlength="7" id="code" aria-label="방 코드"><button id="join" class="btn">참가</button></div><div class="err" id="error" role="status"></div>') +
+        : '<button class="btn hot" id="host">방 만들기</button><div class="row"><input autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="방 코드 7자리" maxlength="7" id="code" aria-label="방 코드"><button id="join" class="btn">참가</button></div><div class="err" id="error" role="status"></div>') +
       '</div>',
   );
   for (let i = 0; i < 2; i++) {
     let input = $('name' + i);
     input.value = names[i];
+    input.enterKeyHint = 'done';
+    input.onkeydown = (e) => {
+      if (e.key === 'Enter' && !e.isComposing) input.blur();
+    };
     input.oninput = () => {
       names[i] = input.value.trim().slice(0, 8) || ['이안', '유리'][i];
       save('names', names);
@@ -379,7 +395,6 @@ function begin(s) {
 }
 function pause() {
   if (!game || page !== 'playing') return;
-  if (net && !net.host) net.input(0);
   if (!net) atmosphere(false);
   shell(
     'pause',
@@ -544,23 +559,21 @@ window.addEventListener('keydown', (ev) => {
   let k = controls[ev.code];
   if (page !== 'playing' || !k) return;
   ev.preventDefault();
-  buttons |= k;
-  taps |= k;
-  if (net && !net.host) net.input(buttons, k);
+  heldKeys |= k;
+  mergeControls();
 });
 window.addEventListener('keyup', (e) => {
-  buttons &= ~controls[e.code];
-  if (net && !net.host) net.input(buttons);
+  heldKeys &= ~controls[e.code];
+  mergeControls();
 });
 window.addEventListener('blur', () => {
-  buttons = taps = 0;
+  clearControls();
   if (page === 'playing' && !net) pause();
-  if (net && !net.host) net.input(0);
 });
 document.addEventListener(
   'click',
   (e) => {
-    if (e.target.closest('button')) {
+    if (e.target.closest('button') && !e.target.closest('[data-key]')) {
       wake();
       fx('click');
     }
@@ -569,6 +582,7 @@ document.addEventListener(
 );
 $('pauseBtn').innerHTML = icon('pause');
 set('pauseBtn', pause);
+initPad();
 let before = performance.now(),
   acc = 0,
   nextFrame = 0;
@@ -625,7 +639,10 @@ function loop(now) {
       }
     if (page === 'playing') {
       gameShot();
-      if (!game.cut) scene(game, me, roundNames);
+      if (!game.cut) {
+        scene(game, me, roundNames, touchUI);
+        showCharge(game.ps[me].power);
+      }
     }
     if (game.end) finish();
   }

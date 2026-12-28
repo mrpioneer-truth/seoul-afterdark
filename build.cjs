@@ -25,7 +25,7 @@ let html = bytes('index.html')
       '</script></head>',
   )
   .replace(
-    /<script src="(src\/\w+\.js)"><\/script>/g,
+    /<script src="(src\/\w+\.js)(?:\?v=[\d.]+)?"><\/script>/g,
     (_, file) => '<script>\n' + bytes(file) + '\n</script>',
   );
 fs.writeFileSync(process.argv[2] || 'Seoul-Afterdark.html', html);

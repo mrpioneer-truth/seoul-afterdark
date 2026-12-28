@@ -477,7 +477,7 @@ function district(u, t, z) {
       for (let j = 0; j < 6; j++) rect(x + 4 + 14 * j, 140, 10, 9, j % 3 ? '#e1957f' : '#21162e');
     }
 }
-function scene(s, me, names) {
+function scene(s, me, names, touch = false) {
   g = $('play').getContext('2d');
   g.imageSmoothingEnabled = false;
   let a = arenas[s.idx],
@@ -543,7 +543,14 @@ function scene(s, me, names) {
       if (e.wind) {
         let k = e.wind / TYPES[z][5];
         rect(x - r * k, y - 3, r * k * 2, 3, snow);
-        label(e.mode === 1 ? '↑ 점프' : '↓ 구르기', x, y - 70, '#ffeb99', 11, 'center');
+        label(
+          e.mode === 1 ? '↑ 점프' : touch ? '↓ 회피' : '↓ 구르기',
+          x,
+          y - 70,
+          '#ffeb99',
+          11,
+          'center',
+        );
       } else {
         for (let i = -r; i <= r; i += 9)
           line(x + i, y, x + i + (e.mode === 2 ? 30 : 1), y - h * rnd(i), 2, snow);
@@ -626,7 +633,7 @@ function scene(s, me, names) {
   bar(10, 20, 109, 6, p.hp / 100, pink);
   bar(10, 29, 109, 4, p.power / 100, mint);
   label(p.hp, 124, 27, snow);
-  if (p.power >= 100) label('L', 148, 33, mint);
+  if (p.power >= 100) label(touch ? '★' : 'L', 148, 33, mint);
   label('0' + (z + 1) + '  ' + ZONES[z], 240, 15, snow, 11, 'center');
   label(fmt(t) + '   ' + dist(s.progress) + ' m', 240, 31, '#f3baab', 11, 'center');
   label('서울 인구', 469, 15, '#efb1b9', 11, 'right');
@@ -637,10 +644,10 @@ function scene(s, me, names) {
   for (let i = 1; i <= 7; i++) rect((i * 480) / 7 - 2, 247, 2, 4, snow);
   label('제압  ' + s.kills + ' / 50', 10, 264, snow);
   let msg = e.dead ? '▶▶' : p.combo > 1 ? p.combo + ' HIT' : '';
-  if (t < 3.6) msg = 'D + SHIFT     W ↑';
+  if (t < 3.6) msg = touch ? '▶ 이동   점프 ×2' : 'D + SHIFT     W ↑';
   if (!e.dead && z > 3 && t - s.phaseT < 2.3) msg = 1 + (a.m % PHASES[z]) + ' / ' + PHASES[z];
-  if (e.wind) msg = e.mode === 1 ? 'W ↑' : 'S ↓';
-  if (tile(p.x).alt && p.on && tile(p.x).y - p.y > 60) msg = 'S ↓';
+  if (e.wind) msg = touch ? (e.mode === 1 ? '점프' : '회피') : e.mode === 1 ? 'W ↑' : 'S ↓';
+  if (tile(p.x).alt && p.on && tile(p.x).y - p.y > 60) msg = touch ? '회피 ↓' : 'S ↓';
   if (s.ps.length > 1 && Math.abs(s.ps[0].x - s.ps[1].x) > 330 && !s.ps.some((q) => q.down))
     msg = '동료 대기';
   label(msg, 240, 264, mint, 11, 'center');
