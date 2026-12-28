@@ -1,11 +1,5 @@
 'use strict';
 const icons = {
-  solo: 'M8 2h8v2h2v8h-2v2H8v-2H6V4h2zM5 15h14v2h3v5H2v-5h3z',
-  duo: 'M4 3h7v2h2v7H3V5h1zM2 14h11v2h2v6H0v-6h2zM15 5h5v2h2v6h-7zM16 15h6v2h2v5h-7v-6h-1z',
-  go: 'M5 2h5v3h3v3h3v3h3v3h-3v3h-3v3h-3v3H5v-4h3v-3h3v-3h3v-1h-3V9H8V6H5z',
-  board: 'M5 2h14v2h5v7h-3v2h-4v2h-3v4h5v3H5v-3h5v-4H7v-2H3v-2H0V4h5zm0 5H2v3h3zm14 0v3h3V7z',
-  keys: 'M0 4h24v16H0zm3 3v2h3V7zm5 0v2h3V7zm5 0v2h3V7zm5 0v2h3V7zM3 11v2h3v-2zm5 0v2h3v-2zm5 0v2h3v-2zm5 0v2h3v-2zM6 15v2h12v-2z',
-  book: 'M1 3h8v2h2v16H9v-2H1zm12 2h2V3h8v16h-8v2h-2z',
   full: 'M2 2h8v3H5v5H2zm12 0h8v8h-3V5h-5zM2 14h3v5h5v3H2zm17 0h3v8h-8v-3h5z',
   sound:
     'M1 9h5V7h2V5h2V3h3v18h-3v-2H8v-2H6v-2H1zm14-2h2v2h2v6h-2v2h-2zm3-4h2v2h2v3h2v8h-2v3h-2v2h-2v-4h2V7h-2z',
@@ -32,28 +26,63 @@ let page = '',
   roundNames = [],
   rendered = -1;
 const set = (id, fn) => ($(id).onclick = fn);
+let shotKey = '';
+function shot(name, index = 0, caption = '') {
+  let id = name + index + caption;
+  if (shotKey === id) return;
+  shotKey = id;
+  const playing = name === 'play';
+  for (const layer of ['weather', 'tape', 'osd']) $(layer).hidden = playing;
+  $('play').hidden = !playing;
+  $('pauseBtn').hidden = !playing;
+  $('cutname').textContent = caption;
+  let tape = $('tape');
+  tape.dataset.shot = name;
+  if (name === 'city' || name === 'monster') {
+    const columns = name === 'city' ? 2 : 3,
+      step = 99 / (columns - 1);
+    tape.style.backgroundPosition =
+      0.5 + (index % columns) * step + '% ' + (0.5 + Math.floor(index / columns) * step) + '%';
+  } else tape.style.backgroundPosition = '';
+}
 function change(v, html = '') {
   page = v;
+  $('app').dataset.view = v;
   view.innerHTML = html;
   view.hidden = v === 'playing';
-  $('tools').hidden = !['title'].includes(v);
-  $('weather').hidden = !!game;
-  $('play').hidden = !game;
-  $('pauseBtn').hidden = v !== 'playing';
+  $('tools').hidden = v !== 'title';
+  if (v === 'playing') gameShot();
+  else if (v === 'board' || v === 'result') shot('city', v === 'board' ? 2 : game.end === 'win' ? 1 : 3);
+  else if (v === 'room') shot('city', 0);
+  else if (v === 'setup') shot('pair');
+  else if (v === 'title') shot('title');
+  else if (v !== 'dex') shot('door');
   buttons = taps = 0;
 }
-function shell(v, title, html, close = home, wide = false) {
+function gameShot() {
+  if (!game.cut) return shot('play');
+  const z = arenas[game.idx].z;
+  const [asset, n] = [
+    ['door', 0],
+    ['city', 3],
+    ['city', 0],
+    ['city', 2],
+    ['monster', 8],
+    ['monster', 7],
+    ['city', 1],
+  ][z];
+  shot(asset, n, '0' + (z + 1) + '   ' + ZONES[z]);
+}
+function shell(v, title, html, close = home) {
   change(
     v,
-    '<div class="veil"><div class="panel ' +
-      (wide ? 'wide' : '') +
-      '"><h2>' +
+    '<div class="panel"><h2>' +
       title +
-      '</h2><button id="close" class="close" aria-label="닫기">' +
-      icon('x') +
-      '</button>' +
+      '</h2>' +
       html +
-      '</div></div>',
+      '</div><button id="close" class="close" aria-label="닫기">' +
+      icon('x') +
+      '</button>',
   );
   set('close', close);
 }
@@ -106,21 +135,7 @@ function home() {
   tools();
   change(
     'title',
-    '<div id="title"><div class="over"><i></i>SEOUL AFTERDARK</div><h1>서울<b>잔향</b></h1><div class="stripe"></div><div class="choices"><button class="btn hot" id="solo">' +
-      icon('solo') +
-      '1인 플레이' +
-      icon('go') +
-      '</button><button class="btn" id="duo">' +
-      icon('duo') +
-      '2인 온라인' +
-      icon('go') +
-      '</button></div><nav><button id="guide">' +
-      icon('keys') +
-      '조작법</button><button id="dex">' +
-      icon('book') +
-      '괴물 도감</button><button id="board">' +
-      icon('board') +
-      '순위표</button></nav></div><div class="foot"><span class="dot"></span>SEOUL &nbsp; 02:17 AM &nbsp; // &nbsp; 07 DISTRICTS</div>',
+    '<div id="title"><h1>서울잔향</h1><div class="choices"><button class="hot" id="solo">1인 추격</button><button id="duo">2인 온라인</button></div><nav><button id="guide">조작법</button><button id="dex">도감</button><button id="board">순위</button></nav></div>',
   );
   set('solo', () => setup('solo'));
   set('duo', () => setup('duo'));
@@ -129,98 +144,77 @@ function home() {
   set('board', () => board());
 }
 function guide(back = home) {
-  let list = [
-    ['A · D', '좌우 이동'],
+  const list = [
+    ['A · D', '이동'],
     ['W / SPACE', '2단 점프'],
-    ['S', '구르기 · 발판 하강'],
-    ['SHIFT', '질주 · 접근 시 기습'],
+    ['S', '회피 · 하강'],
+    ['SHIFT', '질주 · 기습'],
     ['J', '주먹 · 발차기'],
     ['K', '박치기'],
-    ['L', '필살기 · 게이지 최대'],
-    ['ESC', '메뉴 · 혼자일 때 정지'],
+    ['L', '필살기'],
+    ['ESC', '메뉴'],
   ];
   shell(
     'guide',
     '조작법',
-    '<p>오른쪽으로 추격해 괴물을 제압하세요. 홍대입구에서 남산까지 일곱 구역을 돌파하면 서울을 지킬 수 있습니다.</p><div class="list">' +
+    '<div class="list">' +
       list.map(([k, v]) => '<div><kbd>' + k + '</kbd>' + v + '</div>').join('') +
-      '</div><p>붉은 바리케이드는 뛰어넘고 낮은 간판은 구르세요. 적의 경고선이 사라질 때 피하세요. 주먹과 박치기는 길게 눌러 연속 공격할 수 있습니다.</p><p>금빛 결정은 필살기를 충전하고 초록 십자는 체력을 회복합니다. 남은 인구와 이동 시간, 제압 수, 명중률이 점수에 반영됩니다.</p>',
+      '</div>',
     back,
-    true,
   );
 }
 function dex(z) {
-  let r = TYPES[z];
-  shell(
-    'dex',
-    '괴물 도감',
-    '<div class="codex">' +
-      TYPES.map(
-        (_, i) =>
-          '<button data-z="' +
-          i +
-          '" class="' +
-          (z === i ? 'sel' : '') +
-          '">' +
-          TYPES[i][0] +
-          '</button>',
-      ).join('') +
-      '</div><canvas width="180" height="104" id="monster"></canvas><h2 style="color:' +
-      r[7] +
-      '">' +
-      r[0] +
-      ' <small>' +
-      r[1] +
-      '</small></h2><div class="sub">위력 ' +
-      (7 - z) +
-      '위　 /　' +
-      ZONES[z] +
-      '　 /　' +
-      r[2] +
-      '마리　 /　공격력 ' +
-      r[4] +
-      '</div><p>' +
-      r[6] +
-      '</p>',
-    home,
-    true,
-  );
-  view.querySelectorAll('[data-z]').forEach((b) => (b.onclick = () => dex(+b.dataset.z)));
-  g = $('monster').getContext('2d');
-  beast(z, { x: 90, y: 95, face: 1 }, 0.3);
+  const tips = [
+    '원념 밖으로 이동',
+    '모래 기둥 위로 점프',
+    '박치기로 외피 파괴',
+    '화염을 넘어 등 공격',
+    '칼날이 빛나면 회피',
+    '암전 직후 이동',
+    '광선은 회피 · 지진은 점프',
+  ];
+  const list = TYPES.map((r, i) => '<button data-z="' + i + '">' + r[0] + '</button>').join('');
+  shell('dex', '도감', '<div class="codex">' + list + '</div><div class="spec" id="spec"></div>');
+  const choices = view.querySelectorAll('[data-z]');
+  function select(i) {
+    shot('monster', i);
+    choices.forEach((b, index) => {
+      b.classList.toggle('sel', index === i);
+      b.setAttribute('aria-pressed', index === i);
+    });
+    $('spec').innerHTML = '<b>위력 ' + (7 - i) + '위　 ' + ZONES[i] + '</b>　　 ' + tips[i];
+  }
+  choices.forEach((b, i) => (b.onclick = () => select(i)));
+  select(z);
 }
 function setup(m) {
   mode = m;
+  const fields = [0, 1]
+    .map(
+      (i) =>
+        '<div><button class="pick" id="pick' +
+        i +
+        '" aria-label="' +
+        (i ? '흰 헤드셋' : '분홍 헤드셋') +
+        '" aria-pressed="' +
+        (choice === i) +
+        '"></button><input maxlength="8" autocomplete="off" id="name' +
+        i +
+        '" aria-label="' +
+        (i + 1) +
+        '번 이름"></div>',
+    )
+    .join('');
   shell(
     'setup',
     m === 'solo' ? '추격자 선택' : '2인 온라인',
     '<div class="grid">' +
-      [0, 1]
-        .map(
-          (i) =>
-            '<div><button class="pick" id="pick' +
-            i +
-            '" aria-pressed="' +
-            (choice === i) +
-            '"><canvas id="portrait' +
-            i +
-            '" width="68" height="68"></canvas><small>' +
-            (i ? '화이트 · 160 cm' : '핑크 · 175 cm') +
-            '</small></button><input maxlength="8" id="name' +
-            i +
-            '" aria-label="' +
-            (i + 1) +
-            '번 이름"></div>',
-        )
-        .join('') +
-      '</div><p>' +
+      fields +
+      '</div><div class="launch">' +
       (m === 'solo'
-        ? '이름은 이 기기에 저장됩니다. D + Shift로 달리고 W로 점프하세요.'
-        : '방장이 먼저 선택합니다. 참가자는 남은 캐릭터로 합류합니다.') +
-      '</p>' +
-      (m === 'solo'
-        ? '<button class="btn hot" style="width:100%" id="start">추격 시작　▶</button>'
-        : '<button class="btn hot" style="width:100%" id="host">방 만들기</button><div class="row"><input placeholder="방 코드 7자리" maxlength="7" id="code" aria-label="방 코드"><button id="join" class="btn">참가하기</button></div><div class="err" id="error"></div>'),
+        ? '<button class="btn hot" id="start">추격 시작</button>'
+        : '<button class="btn hot" id="host">방 만들기</button><div class="row"><input placeholder="방 코드 7자리" maxlength="7" id="code" aria-label="방 코드"><button id="join" class="btn">참가</button></div><div class="err" id="error" role="status"></div>') +
+      '</div>',
   );
   for (let i = 0; i < 2; i++) {
     let input = $('name' + i);
@@ -229,11 +223,13 @@ function setup(m) {
       names[i] = input.value.trim().slice(0, 8) || ['이안', '유리'][i];
       save('names', names);
     };
-    set('pick' + i, () => {
+    input.onfocus = () => hot(i);
+    function hot(i) {
       choice = i;
       save('char', i);
       for (let j = 0; j < 2; j++) $('pick' + j).setAttribute('aria-pressed', i === j);
-    });
+    }
+    set('pick' + i, () => hot(i));
   }
   if (m === 'solo') set('start', () => begin(makeGame([choice])));
   else {
@@ -252,7 +248,7 @@ async function online(host) {
   }
   const link = (net = new Link(host, code, choice));
   me = host ? 0 : 1;
-  shell('room', '2인 온라인', '<p id="wait">Firebase에 연결하는 중…</p><div id="roominfo"></div>');
+  shell('room', '2인 온라인', '<p id="wait">연결 중…</p><div id="roominfo"></div>');
   link.onError = (err) => {
     if (net !== link || page === 'result') return;
     game = null;
@@ -266,7 +262,7 @@ async function online(host) {
     if (host) {
       begin(makeGame(cs));
       link.frame(game);
-    } else $('wait').textContent = '합류 완료 · 방장과 동기화 중…';
+    } else $('wait').textContent = '동기화 중…';
   };
   link.receive = (s) => {
     if (!game) begin(s);
@@ -274,7 +270,10 @@ async function online(host) {
       let pred = game.ps[1],
         p = s.ps[1];
       if (!p.down && !p.stun && game.idx === s.idx && Math.abs(pred.x - p.x) < 56) {
-        p.x = pred.x * 0.84 + p.x * 0.16;
+        const correction = (p.x - pred.x) * 0.16;
+        p.x = pred.x + correction;
+        if (pred.running && p.running)
+          p.stride = (pred.stride + correction * Math.sign(pred.dx) + 60) % 60;
         if (Math.abs(pred.y - p.y) < 48) {
           for (let k of ['y', 'dy', 'jumps', 'on', 'coyote', 'buffer', 'prev']) p[k] = pred[k];
         }
@@ -287,11 +286,11 @@ async function online(host) {
     await link.open();
     if (net !== link || page !== 'room') return;
     if (host && !link.other) {
-      $('wait').textContent = '동료에게 아래 코드를 알려주세요. 입장하면 바로 출발합니다.';
+      $('wait').textContent = '동료 대기 중';
       $('roominfo').innerHTML =
         '<div class="num">' +
         link.code +
-        '</div><div class="row"><button id="copy" class="btn">코드 복사</button><small>1 / 2　참가 대기 중</small></div>';
+        '</div><div class="row"><button id="copy" class="btn">코드 복사</button><small>1 / 2</small></div>';
       set('copy', async () => {
         try {
           await navigator.clipboard.writeText(link.code);
@@ -322,7 +321,7 @@ function pause() {
   shell(
     'pause',
     net ? '온라인 메뉴' : '일시 정지',
-    (net ? '<p class="red">온라인에서는 메뉴를 열어도 추격이 계속됩니다.</p>' : '') +
+    (net ? '<p class="red">온라인 추격 진행 중</p>' : '') +
       soundPanel() +
       '<div class="row"><button class="hot btn" id="resume">계속하기</button><button class="btn" id="controls">조작법</button></div><div class="row"><button id="quit" class="btn">추격 종료</button><button id="expand" class="btn">전체 화면</button></div>',
     resume,
@@ -372,7 +371,7 @@ async function board(row = null) {
   let s = game;
   shell(
     row ? 'result' : 'board',
-    row ? (row.win ? '서울 생존' : '추격 실패') : '순위표',
+    row ? (row.win ? '추격 완료' : '추격 실패') : '순위표',
     (row
       ? '<div class="red">' +
         row.score.toLocaleString() +
@@ -386,7 +385,7 @@ async function board(row = null) {
         (POP - Math.floor(s.loss)).toLocaleString() +
         '명</p>'
       : '') +
-      '<table><thead><tr><th>순위</th><th>점수</th><th>기록</th><th>제압</th><th>인원</th><th>결과</th></tr></thead><tbody id="rows"></tbody></table><div class="sub" id="note">온라인 순위 조회 중…</div><div class="row"><button id="back" class="btn">처음으로</button>' +
+      '<table><thead><tr><th>순위</th><th>점수</th><th>기록</th><th>제압</th><th>인원</th><th>결과</th></tr></thead><tbody id="rows"></tbody></table><div class="sub" id="note">조회 중…</div><div class="row"><button id="back" class="btn">처음으로</button>' +
       (row ? '<button id="again" class="btn hot">다시 도전</button>' : '') +
       '</div>',
     home,
@@ -425,15 +424,14 @@ async function board(row = null) {
             (r.win ? '완주' : '실패') +
             '</td></tr>',
         )
-        .join('') ||
-      '<tr><td colspan="6" style="text-align:center;padding:3cqw">첫 추격 기록을 기다립니다.</td></tr>';
+        .join('') || '<tr><td colspan="6" style="text-align:center;padding:3cqw">기록 없음</td></tr>';
   }
   draw([]);
   try {
     draw(await globalScores());
-    if ($('rows') === el) $('note').textContent = '온라인 + 이 기기　·　익명 순위';
+    if ($('rows') === el) $('note').textContent = '익명 순위';
   } catch {
-    if ($('rows') === el) $('note').textContent = '오프라인　·　이 기기 기록';
+    if ($('rows') === el) $('note').textContent = '기기 기록';
   }
 }
 const controls = {
@@ -499,25 +497,41 @@ set('pauseBtn', pause);
 let before = performance.now(),
   acc = 0,
   nextFrame = 0;
+const grain = $('weather').getContext('2d', { alpha: false });
+const noise = grain.createImageData(480, 270);
+const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+let frameTime = -50;
+const digits = (v) => String(Math.floor(v)).padStart(2, '0');
+function tapeFrame(now) {
+  if ($('osd').hidden || now - frameTime < 52) return;
+  frameTime = now;
+  const seconds = now / 1000;
+  $('tc').textContent = [seconds / 3600, (seconds / 60) % 60, seconds % 60, (seconds % 1) * 25]
+    .map(digits)
+    .join(':');
+  if (reduce.matches) return;
+  const a = noise.data;
+  for (let j = 0; j < a.length; j += 4) {
+    let v = Math.random() * 98;
+    a[j] = v;
+    a[j + 1] = v;
+    a[j + 2] = v + 6;
+    a[j + 3] = 255;
+  }
+  grain.putImageData(noise, 0, 0);
+}
 function loop(now) {
   let dt = Math.min(0.15, (now - before) / 1000);
   before = now;
-  if (!game) {
-    let c = $('weather').getContext('2d');
-    c.clearRect(0, 0, 960, 540);
-    rain(c, 960, 540, now / 1000, 145);
-    if (page === 'setup')
-      for (let i = 0; i < 2; i++) {
-        g = $('portrait' + i).getContext('2d');
-        g.clearRect(0, 0, 68, 68);
-        hero({ ...runner(i, 34), face: i ? -1 : 1, y: 60 }, now / 1000);
-      }
-  } else if ((page === 'playing' || net) && !game.end) {
+  tapeFrame(now);
+  if (game && (page === 'playing' || net) && !game.end) {
     acc += dt;
     while (acc >= STEP && !game.end) {
       if (net && !net.host) {
-        game.t += STEP;
-        move(game, game.ps[1], buttons | taps, STEP, true);
+        if (!game.cut) {
+          game.t += STEP;
+          move(game, game.ps[1], buttons | taps, STEP, true);
+        }
       } else {
         tick(game, [buttons | taps, net ? net.remote | net.edges : 0]);
         if (net) net.edges = 0;
@@ -538,7 +552,10 @@ function loop(now) {
       rendered = Math.floor(game.t);
       music(game.t);
     }
-    scene(game, me, roundNames);
+    if (page === 'playing') {
+      gameShot();
+      if (!game.cut) scene(game, me, roundNames);
+    }
     if (game.end) finish();
   }
   requestAnimationFrame(loop);

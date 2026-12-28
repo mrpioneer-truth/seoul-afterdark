@@ -5,24 +5,16 @@ function bytes(name) {
   return fs.readFileSync(path.join(__dirname, name));
 }
 function uri(name, type) {
-  return (
-    'data:' + type + ';base64,' + bytes('assets/' + name).toString('base64')
-  );
+  return 'data:' + type + ';base64,' + bytes('assets/' + name).toString('base64');
 }
 const audio = Object.fromEntries(
-  ['cuckoo', 'auto', 'wyclif', 'industrial'].map((name) => [
-    name,
-    uri(name + '.mp3', 'audio/mpeg'),
-  ]),
+  ['cuckoo', 'auto', 'wyclif', 'industrial'].map((name) => [name, uri(name + '.mp3', 'audio/mpeg')]),
 );
 let html = bytes('index.html')
   .toString()
-  .replace('assets/title.png', uri('title.png', 'image/png'))
+  .replace(/assets\/(title|door|places|mon|pair)\.png/g, (_, name) => uri(name + '.png', 'image/png'))
   .replace('assets/sky.png', uri('sky.png', 'image/png'))
-  .replace(
-    'assets/Galmuri11-Bold.woff2',
-    uri('Galmuri11-Bold.woff2', 'font/woff2'),
-  )
+  .replace('assets/Galmuri11-Bold.woff2', uri('Galmuri11-Bold.woff2', 'font/woff2'))
   .replace(
     '</head>',
     () =>

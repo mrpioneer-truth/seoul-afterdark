@@ -149,6 +149,8 @@ function runner(c, x) {
     x,
     y: 222,
     dx: 0,
+    stride: 0,
+    running: false,
     dy: 0,
     face: 1,
     hp: 100,
@@ -281,6 +283,7 @@ function move(s, p, b, dt, local = false) {
     let q = s.ps.find((q) => q !== p);
     if (q && !q.down) max = Math.min(max, q.x + 340);
   }
+  const from = p.x;
   p.x = clamp(p.x + p.dx * dt, a.start + 7, Math.max(a.start + 7, max));
   let t = tile(p.x),
     old = p.y;
@@ -314,6 +317,10 @@ function move(s, p, b, dt, local = false) {
     p.jumps = 2;
     if (!local) damage(s, p, 13, true);
   }
+  // One stride covers 60 world pixels. Collisions, waiting, jumps and rolls do not move grounded feet.
+  const travel = Math.abs(p.x - from);
+  p.running = p.on && !p.roll && !p.stun && travel > 0.01 && travel < 4;
+  if (p.running) p.stride = ((p.stride || 0) + travel) % 60;
   if (local) return;
   if (
     t.haz &&
@@ -392,6 +399,10 @@ function move(s, p, b, dt, local = false) {
 }
 function tick(s, buttons, dt = STEP) {
   if (s.end) return;
+  if (s.cut > 0) {
+    s.cut = Math.max(0, s.cut - dt);
+    return;
+  }
   s.t += dt;
   let a = arenas[s.idx],
     z = a.z,
@@ -415,6 +426,7 @@ function tick(s, buttons, dt = STEP) {
       let next = arenas[s.idx];
       if (next.z !== z) {
         s.zoneT = s.t;
+        s.cut = 1.6;
         s.lives = Math.min(3, s.lives + 1);
       }
       for (let p of s.ps) {

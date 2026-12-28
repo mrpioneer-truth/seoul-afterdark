@@ -49,3 +49,34 @@ for (let chars of [[0], [1, 0]]) {
 let idle = makeGame();
 while (!idle.end && idle.t < 300) tick(idle, [0]);
 assert.equal(idle.end, 'lost');
+
+// The planted shoe must remain fixed in world coordinates at both speeds and in either direction.
+const { runLeg } = require('../src/art.js');
+for (const c of [0, 1])
+  for (const direction of [1, -1])
+    for (const speed of [113, 165]) {
+      const s = makeGame([c]);
+      const p = s.ps[0],
+        width = c ? 0.95 : 1;
+      p.x = 100;
+      for (let i = 0; i < Math.floor((60 * 60) / speed); i++) {
+        tick(s, [(direction === 1 ? 2 : 1) | (speed === 165 ? 16 : 0)]);
+        assert(p.running);
+        for (const near of [true, false]) {
+          const [x, y] = runLeg(p.stride, near, width);
+          if (y === -3)
+            assert(Math.abs(p.x + direction * x * width - (100 + direction * (near ? 10 : 40))) < 1e-6);
+        }
+      }
+      const last = p.stride;
+      tick(s, [0]);
+      assert(!p.running);
+      assert.equal(p.stride, last);
+    }
+const between = makeGame([1, 0]);
+between.cut = 1.6;
+for (let i = 0; i < 90; i++) tick(between, [18, 18]);
+assert.equal(between.t, 0);
+assert.equal(between.ps[0].x, 42);
+assert.equal(between.loss, 0);
+console.log('Foot contact and cutaway timing passed');

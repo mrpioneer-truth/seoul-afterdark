@@ -61,12 +61,35 @@ function limb(x, y, a, b, h, k, w, col, lit) {
     line(a + u, b, h + u, k, r, c);
   }
 }
+// Toe-off, heel recovery, knee drive and touchdown, in local facing coordinates.
+// The foot stays planted for the first 20 pixels. The other leg is half a stride ahead.
+function runLeg(distance, near, width = 1) {
+  let u = (distance + (near ? 0 : 30)) % 60;
+  const keys = [
+    [0, 10, -3, 8, -12],
+    [10, 0, -3, 5, -11],
+    [20, -10, -3, -2, -12],
+    [26, -15, -8, -5, -14],
+    [32, -14, -15, -1, -13],
+    [39, -6, -15, 6, -15],
+    [47, 4, -12, 11, -19],
+    [54, 12, -8, 11, -17],
+    [60, 10, -3, 8, -12],
+  ];
+  let j = 1;
+  while (keys[j][0] < u) j++;
+  const a = keys[j - 1],
+    b = keys[j],
+    mix = (u - a[0]) / (b[0] - a[0]);
+  const v = (k) => a[k] + (b[k] - a[k]) * mix;
+  return [v(1) / width, v(2), v(3) / width, v(4)];
+}
 function hero(p, time) {
   let f = p.c,
-    moving = Math.abs(p.dx) > 0,
-    run = moving && p.on,
-    phase = time * (Math.abs(p.dx) > 120 ? 16 : 12),
-    wave = Math.sin(phase),
+    run = p.running && !p.down && !p.roll && p.on,
+    travel = p.stride ?? p.x,
+    phase = (travel * pi) / 30,
+    wave = Math.cos(phase + 0.55),
     atk = p.atk > 0 ? p.pose : 0,
     silver = f ? '#fff8ef' : '#d7d8ea',
     hi = f ? '#fff' : '#f5f0ff',
@@ -78,7 +101,7 @@ function hero(p, time) {
     phones = f ? '#fff9f2' : '#ff5797';
   g.save();
   g.translate(Math.round(p.x), Math.round(p.y));
-  g.scale(p.face, 1);
+  g.scale(run ? Math.sign(p.dx) || p.face : p.face, 1);
   if (f) g.scale(0.95, 0.914);
   if (p.down) {
     g.translate(0, -6);
@@ -92,27 +115,32 @@ function hero(p, time) {
     g.scale(0.85, 0.55);
     g.translate(0, 24);
   }
-  let bob = run ? Math.round(-Math.abs(wave) * 3) : Math.round(Math.sin(time * 3)),
-    lean = atk === 3 ? 11 : run ? 5 : 1;
+  let bob = run ? Math.round(-1 + 1.6 * Math.cos(phase * 2 - 1.9)) : Math.round(Math.sin(time * 3)),
+    lean = atk === 3 ? 11 : run ? (Math.abs(p.dx) > 120 ? 7 : 4) : 1;
   let ax = lean,
     ay = -30 + bob;
   for (let i of [-1, 1]) {
-    let s = wave * i,
-      jump = !p.on || p.roll,
+    let jump = !p.on || p.roll,
       kick = atk === 2 && i === 1;
-    let foot = kick ? 27 : jump ? i * 10 : run ? Math.round(s * 12) : i * 5,
-      fy = kick
-        ? -25
-        : jump
-          ? i > 0
-            ? -10
-            : -6
-          : run
-            ? -3 - Math.max(0, Math.round(-i * Math.cos(phase) * 10))
-            : -3;
-    let knee = kick ? 14 : jump ? i * 7 + 6 : run ? Math.round(s * 6) + 4 : i * 4,
-      ky = kick ? -24 : jump ? -15 : -11 + bob;
-    limb(0, -21 + bob, knee, ky, foot, fy, f ? 5 : 8, f ? skin : denim, f ? '#bd7768' : shine);
+    let [foot, fy, knee, ky] = kick
+      ? [27, -25, 14, -24]
+      : jump
+        ? [i * 10, i > 0 ? -10 : -6, i * 7 + 6, -15]
+        : run
+          ? runLeg(travel, i === 1, f ? 0.95 : 1)
+          : [i * 5, -3, i * 4, -11 + bob];
+    const far = i < 0 && run;
+    limb(
+      0,
+      -21 + bob,
+      knee,
+      ky,
+      foot,
+      fy,
+      f ? 5 : 8,
+      f ? (far ? '#b57064' : skin) : far ? '#1a1726' : denim,
+      f ? '#bd7768' : far ? '#322d45' : shine,
+    );
     if (f) {
       line(0, -20 + bob, knee, ky, 10, ink);
       line(0, -20 + bob, knee, ky, 8, denim);
@@ -124,7 +152,10 @@ function hero(p, time) {
     rect(foot - 3, fy + 1, 10, 1, snow);
   }
   let punch = atk === 1 || atk === 5 || atk === 4;
-  limb(ax, ay, ax + 7, ay + 5, ax + 12, ay + (run ? -1 : 8), 5, shade, hi);
+  // Opposed shoulder swing. The rear arm passes behind the torso.
+  if (run)
+    limb(ax, ay, ax - 2 + wave * 8, ay + 7, ax + 4 + wave * 12, ay + 3 - wave * 5, 5, shade, '#61586d');
+  else limb(ax, ay, ax + 7, ay + 5, ax + 12, ay + 8, 5, shade, hi);
   line(0, -22 + bob, ax, ay, 14, ink);
   line(0, -22 + bob, ax, ay, 12, silver);
   line(-4, -22 + bob, ax - 3, ay, 5, shade);
@@ -136,10 +167,10 @@ function hero(p, time) {
     line(ax - 5, ay - 4, ax - 9, ay, 5, silver);
     rect(ax + 3, ay, 1, 6, shade);
   }
-  let ex = punch ? ax + 12 : ax - 5 - (run ? wave * 5 : 0),
-    ey = punch ? ay - 1 : ay + 6;
-  let hx = punch ? ax + 23 : ex + (run && wave > 0 ? -5 : 5),
-    hy = punch ? ay - 2 : ey + (run && wave < 0 ? -5 : 5);
+  let ex = punch ? ax + 12 : run ? ax - 5 - wave * 8 : ax - 5,
+    ey = punch ? ay - 1 : run ? ay + 7 - Math.abs(wave) * 3 : ay + 6;
+  let hx = punch ? ax + 23 : run ? ax + 1 - wave * 13 : ex + 5,
+    hy = punch ? ay - 2 : run ? ay + 3 + wave * 6 : ey + 5;
   limb(ax - 3, ay, ex, ey, hx, hy, 6, silver, shade);
   rect(hx - 1, hy - 2, 5, 5, ink);
   rect(hx, hy - 1, 4, 3, skin);
@@ -588,14 +619,6 @@ function scene(s, me, names) {
   g.restore();
   rain(g, 480, 270, t, 80);
   if (p.flash) rect(0, 0, 480, 270, '#ff154334');
-  if (t - s.zoneT < 3.1 && z > 0) {
-    g.save();
-    g.globalAlpha = clamp(3.1 - (t - s.zoneT), 0, 1);
-    rect(122, 48, 236, 26, '#0b0918d9');
-    rect(122, 48, 3, 26, pink);
-    label('0' + (z + 1) + '  ' + ZONES[z] + '   /   ' + TYPES[z][0], 240, 67, snow, 15, 'center');
-    g.restore();
-  }
   rect(0, 0, 480, 39, '#090817da');
   rect(0, 39, 480, 1, '#583148');
   label(names[p.c], 10, 15, snow);
@@ -613,24 +636,13 @@ function scene(s, me, names) {
   rect(0, 248, (480 * s.progress) / TOTAL, 2, pink);
   for (let i = 1; i <= 7; i++) rect((i * 480) / 7 - 2, 247, 2, 4, snow);
   label('제압  ' + s.kills + ' / 50', 10, 264, snow);
-  let msg = e.dead
-    ? '다음 옥상으로  ▶'
-    : p.combo > 1
-      ? p.combo + ' HIT'
-      : p.power >= 100
-        ? 'L  필살기 준비'
-        : !e.engaged
-          ? '추격 중'
-          : 'J / K  공격';
-  if (t < 3.6) msg = 'D + SHIFT  질주   W  점프';
+  let msg = e.dead ? '▶▶' : p.combo > 1 ? p.combo + ' HIT' : '';
+  if (t < 3.6) msg = 'D + SHIFT     W ↑';
+  if (!e.dead && z > 3 && t - s.phaseT < 2.3) msg = 1 + (a.m % PHASES[z]) + ' / ' + PHASES[z];
+  if (e.wind) msg = e.mode === 1 ? 'W ↑' : 'S ↓';
+  if (tile(p.x).alt && p.on && tile(p.x).y - p.y > 60) msg = 'S ↓';
   if (s.ps.length > 1 && Math.abs(s.ps[0].x - s.ps[1].x) > 330 && !s.ps.some((q) => q.down))
-    msg = '동료와 함께 이동';
-  if (!e.dead && a.z > 3 && t - s.phaseT < 2.3)
-    msg = TYPES[z][0] + '   ' + (1 + (a.m % PHASES[z])) + ' / ' + PHASES[z];
-  if (e.wind) msg = e.mode === 1 ? 'W  지진 회피' : 'S  구르기';
-  if (tile(p.x).alt && p.on && tile(p.x).y - p.y > 60) msg = 'S  아래로 구르기';
-  if (!e.dead && e.engaged && Math.abs(p.x - e.x) > 145)
-    msg = (p.x > e.x ? '◀ ' : '') + '괴물을 제압하세요' + (p.x < e.x ? ' ▶' : '');
+    msg = '동료 대기';
   label(msg, 240, 264, mint, 11, 'center');
   label(score(s).toLocaleString('en-US') + ' PT', 469, 264, snow, 11, 'right');
   if (p.down)
@@ -643,3 +655,5 @@ function scene(s, me, names) {
       'center',
     );
 }
+
+if (typeof module !== 'undefined') module.exports = { runLeg };
